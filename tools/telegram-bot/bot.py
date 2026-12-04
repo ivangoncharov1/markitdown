@@ -1,6 +1,6 @@
-"""Telegram bot: send it a file, get back Markdown made by markitdown.
+"""Telegram bot: send it a file, get back Markdown (Excel via calamine, the rest via markitdown).
 
-Config lives in .env next to this file (never commit it):
+Config lives in %USERPROFILE%\\.markitdown-bot\\.env, outside the repo, so the token can't be pushed:
     TELEGRAM_BOT_TOKEN=123456:ABC...
     ALLOWED_USER_ID=123456789
 If ALLOWED_USER_ID is empty, the bot only replies with your user id so you can fill it in.
@@ -13,21 +13,26 @@ from datetime import datetime
 from pathlib import Path
 
 import requests
-from markitdown import MarkItDown
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from anymd import to_markdown  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
+ENV_PATH = Path.home() / ".markitdown-bot" / ".env"  # not AppData: packaged apps get it virtualized
 MAX_BYTES = 20 * 1024 * 1024  # Telegram Bot API download limit
+SECRETS: list[str] = []  # masked in logs: request errors include the URL, which contains the token
 
 
 def log(msg: str) -> None:
+    for s in SECRETS:
+        msg = msg.replace(s, "***")
     print(f"[{datetime.now():%H:%M:%S}] {msg}", flush=True)
 
 
 def load_env() -> dict:
     env = {}
-    path = HERE / ".env"
-    if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
+    if ENV_PATH.exists():
+        for line in ENV_PATH.read_text(encoding="utf-8-sig").splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 k, v = line.split("=", 1)
                 env[k.strip()] = v.strip()
@@ -69,7 +74,7 @@ def incoming_file(msg: dict):
     return None
 
 
-def handle(bot: Bot, md: MarkItDown, msg: dict, allowed: str) -> None:
+def handle(bot: Bot, msg: dict, allowed: str) -> None:
     chat_id = msg["chat"]["id"]
     user_id = str(msg.get("from", {}).get("id", ""))
 
@@ -93,7 +98,7 @@ def handle(bot: Bot, md: MarkItDown, msg: dict, allowed: str) -> None:
         src = Path(tmp) / name
         bot.download(file_id, src)
         try:
-            text = md.convert(str(src)).text_content
+            text = to_markdown(src)
         except Exception as e:
             log(f"FAIL {name}: {e}")
             bot.send_text(chat_id, f"Не получилось сконвертировать {name}: {e}")
@@ -102,7 +107,7 @@ def handle(bot: Bot, md: MarkItDown, msg: dict, allowed: str) -> None:
             bot.send_text(chat_id, "Получился пустой текст. Похоже, это скан без текстового слоя.")
             return
         out = Path(tmp) / f"{src.stem}.md"
-        out.write_text(text, encoding="utf-8")
+        out.write_text(text, encoding="utf-8-sig")  # BOM: iPhone otherwise misreads Cyrillic
         bot.send_file(chat_id, out)
         log(f"OK   {name} -> {out.name}")
 
@@ -111,11 +116,11 @@ def main() -> None:
     env = load_env()
     token = env.get("TELEGRAM_BOT_TOKEN", "")
     if not token:
-        sys.exit(f"Нет TELEGRAM_BOT_TOKEN в {HERE / '.env'}")
+        sys.exit(f"Нет TELEGRAM_BOT_TOKEN в {ENV_PATH}")
+    SECRETS.append(token)
     allowed = env.get("ALLOWED_USER_ID", "")
 
     bot = Bot(token)
-    md = MarkItDown()
     offset = 0
     log("Bot started")
     while True:
@@ -131,7 +136,7 @@ def main() -> None:
             if not msg:
                 continue
             try:
-                handle(bot, md, msg, allowed)
+                handle(bot, msg, allowed)
             except Exception as e:  # never let one bad file kill the bot
                 log(f"error: {e}")
 

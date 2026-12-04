@@ -8,10 +8,13 @@
 2. В Telegram: @BotFather → `/newbot` → получить токен.
 3. Двойной клик `install.bat` → откроется блокнот с `.env` → вставить токен в `TELEGRAM_BOT_TOKEN=`, сохранить, закрыть.
 4. Написать боту любое сообщение — он пришлёт твой user id.
-5. Вписать его в `.env` как `ALLOWED_USER_ID=`, затем `stop.bat` и `start-hidden.vbs`.
+5. `edit-token.bat` → вписать его как `ALLOWED_USER_ID=`, затем `stop.bat` и `start-hidden.vbs`.
 
 Бот стартует вместе с Windows, без окна.
 
 - `run-console.bat` — запустить с окном и видеть лог
 - `stop.bat` — остановить
-- `.env` в git не попадает
+- `edit-token.bat` — открыть токен и user id (после замены токена: `stop.bat`, затем `start-hidden.vbs`)
+
+Токен хранится вне проекта, в `%USERPROFILE%\.markitdown-bot\.env`
+(`C:\Users\<ты>\.markitdown-bot\.env`), поэтому в git и на GitHub он попасть не может.
